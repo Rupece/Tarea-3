@@ -1,0 +1,781 @@
+---
+title: ''
+author: ''
+date: ''
+output:
+  pdf_document:
+    latex_engine: xelatex
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, eval = TRUE, warnings = FALSE)
+```
+\newpage
+
+## 2. Estudie los determinantes de la inversión agregada en México siguiendo estos pasos: **[3 horas, 1 puntos cada inciso]**.
+
+#### a. Obtenga, del Inegi, datos desestacionalizados para México de de I, la inversión privada (inversión fija bruta), y de Y, el PIB, entre 1988 y 2025/IV, a frecuencia trimestral, en términos reales y grafique las dos series.
+\
+
+Descargamos la serie del Producto Interno Bruto (PIB) a precios constantes del 2018 del INEGI que va desde el primer trimestre de 1993 hasta el cuarto trimestre de 2025. En la gráfica 1 se muestra la serie de tiempo del PIB.
+
+```{r librerias, message=FALSE, warning=FALSE}
+library(readxl)
+library(tidyverse)
+library(zoo)
+library(lubridate)
+library(scales)
+library(dplyr)
+library(stringr)
+library(tidyr)
+library(dynlm)
+library(modelsummary)
+```
+
+```{r Formato de gráficas y ruta, message=FALSE, warning=FALSE}
+
+# Se usa una función específica para la visualización de los datos
+
+source("C:/Users/Rupec/OneDrive/Escritorio/R/graf_excel.R")
+ruta <- setwd("C:/Users/Rupec/OneDrive/Escritorio/ME/Segundo semestre/Macroeconomia II/3. Inversion") 
+```
+
+Descargamos la serie desestacionalizada del Producto Interno Bruto (PIB) a precios constantes del 2018 del INEGI que va desde el primer trimestre de 1993 hasta el cuarto trimestre de 2025 y la serie de la Inversión fija bruta desestacionalizada que va desde enero de 1993 a diciembre de 2025. 
+
+```{r Tratamiento de los datos, message=FALSE, warning=FALSE}
+# PIB
+  pib_raw <- read_excel("PIB_desest_2018.xlsx",
+                      col_names = FALSE,
+                      col_types = "text")
+  pib_raw <- pib_raw[, colSums(!is.na(pib_raw)) > 0] #borramos NAs
+  
+  fila_años <- 4 # Fila años
+  fila_trim <- 5 # Fila trimestres
+  fila_pib <- 6 # Fila PIB
+  años <- unlist(pib_raw[fila_años, -1])[2:133] # Extraemos años, trimestres y PIB 
+  trim <- unlist(pib_raw[fila_trim, -1])[2:133]
+  pib_val <- unlist(pib_raw[fila_pib, -1])[2:133]
+  
+  trim_num <- recode(trim,
+                     "I" = "1",
+                     "II" = "2",
+                     "III" = "3",
+                     "IV" = "4")  
+  pib_val <- as.numeric(gsub(",", "", pib_val)) # Cambiamos los trimestres de string a numericos
+  
+  fecha_pib <- paste0(años, "T", trim_num)
+  año_inicio_pib <- as.numeric(años[1])
+  trim_inicio_pib <- as.numeric(trim_num[1])
+  
+  PIB_ts <- ts(pib_val,
+               start = c(año_inicio_pib, trim_inicio_pib),
+               frequency = 4) # serie de tiempo PIB a precios de 2018 desestacionalizado
+  
+  # Inversion fija bruta
+  inv_raw <- read_excel("Inversion_desest_2018.xlsx",
+                        col_names = FALSE,
+                        col_types = "text")
+  inv_raw <- inv_raw[, colSums(!is.na(inv_raw)) > 0] # borramos NAs
+  
+  fila_años_i <- 5 # Fila años
+  fila_mes_i <- 6 # Fila meses
+  fila_inv <- 7 # Fila inversion
+  años_i <- unlist(inv_raw[fila_años_i, -1])[3:398]
+  meses_i <- unlist(inv_raw[fila_mes_i, -1])[3:398]
+  inv_val <- unlist(inv_raw[fila_inv, -1])[3:398]
+  inv_val <- as.numeric(gsub(",", "", inv_val))
+  
+  mes_num <- recode(meses_i,
+                    "ENE" = 1,
+                    "FEB" = 2,
+                    "MAR" = 3,
+                    "ABR" = 4,
+                    "MAY" = 5,
+                    "JUN" = 6,
+                    "JUL" = 7,
+                    "AGO" = 8,
+                    "SEP" = 9,
+                    "OCT" = 10,
+                    "NOV" = 11,
+                    "DIC" = 12)
+
+  fecha_mensual <- as.yearmon(
+    paste(años_i, mes_num),
+    "%Y %m"
+  )
+  inv_mensual <- zoo(inv_val,
+                     order.by = fecha_mensual)
+  
+  inv_trim <- aggregate(inv_mensual,
+                        as.yearqtr,
+                        mean) # Promedio trimestral
+
+  fechas_q <- format(index(inv_trim), "%YQ%q")
+  fechas_q <- gsub("Q", "T", fechas_q)
+  
+  año_inicio_i <- as.numeric(substr(fechas_q[1], 1, 4))
+  trim_inicio_i <- as.numeric(substr(fechas_q[1], 6, 6))
+  INV_ts <- ts(as.numeric(inv_trim),
+               start = c(año_inicio_i, trim_inicio_i),
+               frequency = 4) # Serie de tiempo trimestral Inversion fija bruta base 2018 desestacionalizada
+
+
+  datos_ts <- ts.union(
+    PIB = PIB_ts/100000,
+    Inversión = INV_ts
+  ) # Serie de tiempo conjunta
+  
+  grafica_excel(datos_ts[,1:2],mostrar_leyenda = T, colores = c("red","blue"), y_break_by = 25,date_breaks = "2 years", grosor_linea = 0.6, titulo = "Gráfica 1: PIB real e Inversión fija bruta",subtitulo = "Precios constantes de 2018, a.e.", fuente = "Fuente: elaboración propia con datos del INEGI")
+```
+
+#### b. Grafique la relación entre los cambios de I y los de Y, es decir, grafique los puntos (%ΔYt,%ΔIt) poniendo la inversión en el eje de las ordenadas.
+\
+
+```{r Variaciones de las variables, message=FALSE, warning=FALSE}
+# Calculamos los cambios porcentuales
+  dPIB <- 100 * diff(log(PIB_ts))
+  dINV <- 100 * diff(log(INV_ts))
+
+  cambios_ts <- ts.union(
+    PIB = dPIB,
+    Inversión = dINV
+  ) # Series de los cambios porcentuales en serie de tiempo
+    cambios_df <- data.frame(
+    dPIB = as.numeric(cambios_ts[,1]),
+    dINV = as.numeric(cambios_ts[,2])
+  ) # Serie conjunta
+    
+  ggplot(cambios_df,
+           aes(x = dPIB,
+               y = dINV)) +
+      
+      geom_point(size = 2,
+                 alpha = 0.7) +
+      
+      geom_smooth(method = "lm",
+                  se = FALSE) +
+      
+      theme_minimal(base_size = 14) +
+      
+      labs(
+        title = "Gráfica 2: Relación entre cambios del PIB y la inversión",
+        subtitle = "Por ciento",
+        x = expression(paste("%", Delta, "Y"[t])),
+        y = expression(paste("%", Delta, "I"[t]))
+      )
+```
+ 
+Observamos que existe una relación aparentemente lineal entre la variación porcentual del producto y la variación porcentual de la inversión.
+
+#### c. Calcule la volatilidad de cada serie y la covarianza entre las dos series de tasas de crecimiento (%ΔI y %ΔY ), describa cuál es más volátil.
+\
+
+```{r Volatilidad, message=FALSE, warning=FALSE}
+# Desviaciones estandar de las series
+  vol_pib <- sd(dPIB, na.rm = TRUE) 
+  vol_inv <- sd(dINV, na.rm = TRUE)
+  cov_pib_inv <- cov(dPIB,
+                     dINV,
+                     use = "complete.obs") # Covarianza entre pib e inversion 
+  
+  grafica_excel(cambios_ts[,1:2],mostrar_leyenda = T, colores = c("red","blue"), y_break_by = 10,date_breaks = "2 years", grosor_linea = 0.6, titulo = "Gráfica 3: Variación PIB real e Inversión fija bruta",subtitulo = "Por ciento", fuente = "Fuente: elaboración propia con datos del INEGI")
+```
+
+| Serie           | Variable | Desviación estándar |
+|:----------------|:---------|--------------------:|
+| tasa_pib        | %ΔY      | `r round(vol_pib, 4)` |
+| tasa_inversion  | %ΔI      | `r round(vol_inv, 4)` |
+
+<br>
+
+Covarianza entre %ΔY y %ΔI:
+
+\[
+\text{Cov}(\% \Delta Y,\ \% \Delta I)
+=
+`r round(cov_pib_inv, 4)`
+\]
+
+Como es de esperarse, la volatilidad de la inversión parece ser significativamente mayor que la volatilidad del PIB a lo largo de todo el horizonte de las series. Es significativo observar, además, que la caída en el PIB en los años 1995 y 2009 fue caracterizada en ambos casos por una caída pronunciada en la inversión, llegando a términos de −35 % y −15 % respectivamente.
+
+#### d. Obtenga, del Banco de México, datos sobre las tasas de interés reales, es decir, la tasa de interés nominal, menos la tasa de inflación esperada (en cuyo caso se trata de la tasa de interés real ex-ante), o menos la tasa de inflación observada (en cuyo caso se trata de la ex-post) y grafíquelas.
+\
+
+Estimamos de dos formas la tasa de interés real. Una medida es la tasa de interes real ex-post, la cual usa la tasa de inflación contemporanea. Esta se estima como $$r^{ex-post}_t = i_t - \pi_t$$. 
+
+Por su parte, la tasa de interes real ex-ante se estima usando la media de la expectativa de inflación a 12 meses. Esta medida de la expectativa de inflación se obtiene de la encuesta de expectativas del sector privado que realiza el Banco de México. Esta medida se estima como: $$r^{ex-post}_t = i_t - E_t(\pi_{t+12})$$.
+
+Descargamos del SIE del Banco de México la tasa de interés objetivo a 1 día del Banco de México y las dos series de inflación para calcular las tasas de interés real. 
+
+```{r Inflacion y tasa de interes, message=FALSE, warning=FALSE}
+tasa_raw <- read_excel("Tasa_obj.xlsx", sheet = "Tasa")  # tasa de interés objetivo del Banco de México
+  inf_raw <- read_excel("Inflacion_gen.xlsx", skip = 17) # Tasa de inflacion general anual
+  exp_raw <- Exp_inflacion_12 <- read_excel("Exp_inflacion_12.xlsx", skip = 17) # Expectativa de inflacion general a 12 meses Encuesta Banxico
+  
+  # Generamos las series trimestrales
+  
+  #Inflacion general anual
+  fechas_inf <- inf_raw[,1] %>%
+    pull() %>%
+    as.Date(origin = "1899-12-30")
+  
+  inflacion <- inf_raw[,2] %>%
+    pull() %>%
+    as.numeric()
+  inflacion_m <- zoo(
+    inflacion,
+    order.by = as.yearmon(fechas_inf)
+  )
+  inflacion_q <- aggregate(
+    inflacion_m,
+    as.yearqtr,
+    mean
+  )
+
+  fechas_q_inf <- format(index(inflacion_q), "%YQ%q")
+  fechas_q_inf <- gsub("Q", "T", fechas_q_inf)
+  
+  año_inicio_inf <- as.numeric(substr(fechas_q_inf[1],1,4))
+  trim_inicio_inf <- as.numeric(substr(fechas_q_inf[1],6,6))
+  
+  Inflacion_ts <- ts(
+    as.numeric(inflacion_q),
+    start = c(año_inicio_inf, trim_inicio_inf),
+    frequency = 4
+  )
+
+  # Expectativa de inflación general a 12 meses
+  fechas_exp_inf <- exp_raw[,1] %>%
+    pull() %>%
+    as.Date(origin = "1899-12-30")
+  
+  exp_inflacion <- exp_raw[,2] %>%
+    pull() %>%
+    as.numeric()
+  exp_inf_m <- zoo(
+    exp_inflacion,
+    order.by = as.yearmon(fechas_exp_inf)
+  )
+  exp_inf_q <- aggregate(
+    exp_inf_m,
+    as.yearqtr,
+    mean
+  )
+  
+  fechas_q_expinf <- format(index(exp_inf_q), "%YQ%q")
+  fechas_q_expinf <- gsub("Q", "T", fechas_q_expinf)
+  
+  año_inicio_expinf <- as.numeric(substr(fechas_q_expinf[1],1,4))
+  trim_inicio_expinf <- as.numeric(substr(fechas_q_expinf[1],6,6))
+  
+  Exp_inflacion_ts <- ts(
+    as.numeric(exp_inf_q),
+    start = c(año_inicio_expinf, trim_inicio_expinf),
+    frequency = 4
+  )
+  
+  # Tasa de interés objetivo
+  fechas_tasa <- tasa_raw[,1] %>%
+    pull() %>%
+    as.Date(origin = "1899-12-30")
+  
+  Tasa_nominal <- tasa_raw[,2] %>%
+    pull() %>%
+    as.numeric()
+  Tasa_nominal_m <- zoo(
+    Tasa_nominal,
+    order.by = as.yearmon(fechas_tasa)
+  )
+  Tasa_nominal_q <- aggregate(
+    Tasa_nominal_m,
+    as.yearqtr,
+    mean
+  )
+  
+  fechas_q_tasa <- format(index(Tasa_nominal_q), "%YQ%q")
+  fechas_q_tasa <- gsub("Q", "T", fechas_q_tasa)
+  
+  año_inicio_tasa <- as.numeric(substr(fechas_q_tasa[1],1,4))
+  trim_inicio_tasa <- as.numeric(substr(fechas_q_tasa[1],6,6))
+  
+  Tasa_nominal_ts <- ts(
+    as.numeric(Tasa_nominal_q),
+    start = c(año_inicio_tasa, trim_inicio_tasa),
+    frequency = 4
+  )
+  
+  # Recortamos las series a 1999, el periodo mas corto
+  
+  inicio_comun <- c(1999,1)
+  fin_comun <- c(2025,4)
+  
+  Inflacion_2 <- window(
+    Inflacion_ts,
+    start = inicio_comun,
+    end = fin_comun
+  )
+  
+  Exp_inflacion_2 <- window(
+    Exp_inflacion_ts,
+    start = inicio_comun,
+    end = fin_comun
+  )
+  
+  Tasa_nominal_2 <- window(
+    Tasa_nominal_ts,
+    start = inicio_comun,
+    end = fin_comun
+  )
+
+  datos_ts <- ts.union(
+    Inflación = Inflacion_2,
+    Exp_Inf = Exp_inflacion_2,
+    Tasa_nom = Tasa_nominal_2
+  ) # Serie de tiempo conjunta
+
+  grafica_excel(datos_ts[,1:3],mostrar_leyenda = T, colores = c("red","#2CA02C","blue"), y_break_by = 5,date_breaks = "2 years", grosor_linea = 0.6, titulo = "Gráfica 4: Tasa de inflación, expectativa de inflación y tasa de interés",subtitulo = "Por ciento", fuente = "Fuente: elaboración propia con datos del INEGI y Banxico")
+
+  # Tasa de interés real ex-post
+  r_post <- Tasa_nominal_2 - Inflacion_2
+  
+  # Tasa de interés real ex-ante
+  r_ante <- Tasa_nominal_2 - Exp_inflacion_2
+
+  datos_ts <- ts.union(
+    Inflación = Inflacion_2,
+    Exp_Inf = Exp_inflacion_2,
+    Tasa_nom = Tasa_nominal_2,
+    r_post,
+    r_ante  
+  ) # Serie de tiempo conjunta
+
+  grafica_excel(datos_ts[,3:5],mostrar_leyenda = T, colores = c("red","#2CA02C","blue"), y_break_by = 5,date_breaks = "2 years", grosor_linea = 0.6, titulo = "Gráfica 5: Tasa interés nominal y real ex-post y ex-ante",subtitulo = "Por ciento", fuente = "Fuente: elaboración propia con datos del INEGI y Banxico")
+```
+
+#### e. Estime diversos modelos lineales con el objetivo de averiguar si existe una relación lineal entre alguna variable y la tasa de crecimiento de la inversión Δ%It: considere la tasa de interés real del inciso anterior, la confianza empresarial del Inegi, la confianza del consumidor elaborado por el Inegi y el Banco de México, y el índice de precios y cotizaciones de la Bolsa Mexicana de Valores, en términos reales.
+\
+
+Descargamos dos variables adicionales. Primero, el indice de confianza al consumidor del Banco de México, para medir la confianza de los agentes económicos en la situación financiera del país. De igual forma, obtenemos la serie del Emerging Markets Bond Index (EMBIG) para México, el cual es una medida de la salud financiera de México con respecto a la de EE.UU.
+
+```{r Datos para regresiones, message=FALSE, warning=FALSE}
+embig_raw <- read_excel("EMBI Mexico.xlsx", sheet = "Mensual")  # EMBIG México de JP Morgan
+  conf_raw <- Confianza_consumidor <- read_excel("Confianza consumidor.xlsx", skip = 17) # Indice de confianza del consumidor
+  
+  # Generamos las series trimestrales
+  
+  #EMBIG
+  fechas_embig <- embig_raw[,1] %>%
+    pull() %>%
+    as.Date(origin = "1899-12-30")
+  
+  embig <- embig_raw[,2] %>%
+    pull() %>%
+    as.numeric()
+  embig_m <- zoo(
+    embig,
+    order.by = as.yearmon(fechas_embig)
+  )
+  embig_q <- aggregate(
+    embig_m,
+    as.yearqtr,
+    mean
+  )
+  
+  fechas_q_embig <- format(index(embig_q), "%YQ%q")
+  fechas_q_embig <- gsub("Q", "T", fechas_q_embig)
+  
+  año_inicio_embig <- as.numeric(substr(fechas_q_embig[1],1,4))
+  trim_inicio_embig <- as.numeric(substr(fechas_q_embig[1],6,6))
+  
+  EMBIG_ts <- ts(
+    as.numeric(embig_q),
+    start = c(año_inicio_embig, trim_inicio_embig),
+    frequency = 4
+  )
+  
+  # Indice de confianza del consumidor 
+  fechas_conf <- conf_raw[,1] %>%
+    pull() %>%
+    as.Date(origin = "1899-12-30")
+  
+  confianza <- conf_raw[,2] %>%
+    pull() %>%
+    as.numeric()
+  conf_m <- zoo(
+    confianza,
+    order.by = as.yearmon(fechas_conf)
+  )
+  conf_q <- aggregate(
+    conf_m,
+    as.yearqtr,
+    mean
+  )
+  
+  fechas_q_conf <- format(index(conf_q), "%YQ%q")
+  fechas_q_conf <- gsub("Q", "T", fechas_q_conf)
+  
+  año_inicio_conf <- as.numeric(substr(fechas_q_conf[1],1,4))
+  trim_inicio_conf <- as.numeric(substr(fechas_q_conf[1],6,6))
+  
+  Confianza_ts <- ts(
+    as.numeric(conf_q),
+    start = c(año_inicio_conf, trim_inicio_conf),
+    frequency = 4
+  )
+  
+  # El indice de confianza al consumidor inicia en 2001. Cortamos todas las series a 2001
+  
+  inicio_comun2 <- c(2001,2)
+  fin_comun2 <- c(2025,4)
+  
+  Inversion_2 <- window(
+    INV_ts,
+    start = inicio_comun2,
+    end = fin_comun2
+  )
+  
+  EMBIG_2 <- window(
+    EMBIG_ts,
+    start = inicio_comun2,
+    end = fin_comun2
+  )
+  
+  Confianza_2 <- window(
+    Confianza_ts,
+    start = inicio_comun2,
+    end = fin_comun2
+  )
+  
+  r_post2 <- window(
+    r_post,
+    start = inicio_comun2,
+    end = fin_comun2
+  )
+  
+  r_ante2 <- window(
+    r_ante,
+    start = inicio_comun2,
+    end = fin_comun2
+  )
+  
+  
+  datos2_ts <- ts.union(
+    ex_post = r_post2,
+    ex_ante = r_ante2,
+    Inversión = Inversion_2,
+    EMBIG = EMBIG_2,
+    Confianza = Confianza_2
+  ) # Serie de tiempo conjunta
+  
+  # Generamos las primeras diferencias de las series
+  
+  dINV <- 100 * diff(log(Inversion_2))
+  d_rpost <- diff(r_post2)
+  d_rante <- diff(r_ante2)
+  d_EMBIG <- diff(EMBIG_2)
+  d_CONF <- 100 * diff(log(Confianza_2))
+
+  reg_ts <- ts.union(
+    dINV = dINV,
+    d_rpost = d_rpost,
+    d_rante = d_rante,
+    d_EMBIG = d_EMBIG,
+    d_CONF = d_CONF
+  ) # base para estimar los modelos 
+```
+
+Para nuestros fines, estimamos ocho modelos. 
+
+## Modelos estimados
+
+### Modelo 1: Autorregresivo simple
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+u_t
+\]
+
+---
+
+### Modelo 2: Tasa real ex-post
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+\beta_2 \Delta r^{post}_t
++
+u_t
+\]
+
+---
+
+### Modelo 3: Tasa real ex-ante
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+\beta_2 \Delta r^{ante}_t
++
+u_t
+\]
+
+---
+
+### Modelo 4: EMBIG
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+\beta_2 \Delta EMBIG_t
++
+u_t
+\]
+
+---
+
+### Modelo 5: Confianza del consumidor
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+\beta_2 \Delta \% Conf_t
++
+u_t
+\]
+
+---
+
+### Modelo 6: Modelo financiero
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+\beta_2 \Delta r^{post}_t
++
+\beta_3 \Delta EMBIG_t
++
+u_t
+\]
+
+---
+
+### Modelo 7: Modelo de expectativas
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+\beta_2 \Delta r^{ante}_t
++
+\beta_3 \Delta \% Conf_t
++
+u_t
+\]
+
+---
+
+### Modelo 8: Modelo completo
+
+\[
+\Delta \% I_t
+=
+\alpha
++
+\beta_1 \Delta \% I_{t-1}
++
+\beta_2 \Delta \% I_{t-2}
++
+\beta_3 \Delta r^{post}_t
++
+\beta_4 \Delta r^{ante}_t
++
+\beta_5 \Delta EMBIG_t
++
+\beta_6 \Delta \% Conf_t
++
+u_t
+\]
+
+Los modelos se estiman por Minimos Cuadrados Ordinarios. Los resultados se muestran en el siguiente cuadro:
+
+```{r Estimacion de modelos, message=FALSE, warning=FALSE}
+## Modelos 
+  
+  # -----------------------------------------
+  # Modelo 1:
+  # AR simple
+  # -----------------------------------------
+  
+  m1 <- dynlm(
+    dINV ~ L(dINV,1),
+    data = reg_ts
+  )
+  
+  # -----------------------------------------
+  # Modelo 2:
+  # tasa ex-post
+  # -----------------------------------------
+  
+  m2 <- dynlm(
+    dINV ~ L(dINV,1) +
+      d_rpost,
+    data = reg_ts
+  )
+  
+  # -----------------------------------------
+  # Modelo 3:
+  # tasa ex-ante
+  # -----------------------------------------
+  
+  m3 <- dynlm(
+    dINV ~ L(dINV,1) +
+      d_rante,
+    data = reg_ts
+  )
+  
+  # -----------------------------------------
+  # Modelo 4:
+  # EMBIG
+  # -----------------------------------------
+  
+  m4 <- dynlm(
+    dINV ~ L(dINV,1) +
+      d_EMBIG,
+    data = reg_ts
+  )
+  
+  # -----------------------------------------
+  # Modelo 5:
+  # confianza
+  # -----------------------------------------
+  
+  m5 <- dynlm(
+    dINV ~ L(dINV,1) +
+      d_CONF,
+    data = reg_ts
+  )
+  
+  # -----------------------------------------
+  # Modelo 6:
+  # financiero
+  # -----------------------------------------
+  
+  m6 <- dynlm(
+    dINV ~ L(dINV,1) +
+      d_rpost +
+      d_EMBIG,
+    data = reg_ts
+  )
+  
+  # -----------------------------------------
+  # Modelo 7:
+  # expectativas
+  # -----------------------------------------
+  
+  m7 <- dynlm(
+    dINV ~ L(dINV,1) +
+      d_rante +
+      d_CONF,
+    data = reg_ts
+  )
+  
+  # -----------------------------------------
+  # Modelo 8:
+  # completo
+  # -----------------------------------------
+  
+  m8 <- dynlm(
+    dINV ~ L(dINV,1) +
+      L(dINV,2) +
+      d_rpost +
+      d_rante +
+      d_EMBIG +
+      d_CONF,
+    data = reg_ts
+  )
+```
+
+```{r results='asis'}
+modelsummary(
+  list(
+    "AR" = m1,
+    "Ex-post" = m2,
+    "Ex-ante" = m3,
+    "EMBIG" = m4,
+    "Confianza" = m5,
+    "Financiero" = m6,
+    "Expectativas" = m7,
+    "Completo" = m8
+  ),
+  
+  output = "markdown",
+  
+  coef_map = c(
+    "L(dINV, 1)" = "Rezago inversión (t-1)",
+    "L(dINV, 2)" = "Rezago inversión (t-2)",
+    "d_rpost" = "Tasa real ex-post",
+    "d_rante" = "Tasa real ex-ante",
+    "d_EMBIG" = "EMBIG",
+    "d_CONF" = "Confianza"
+  ),
+  
+  title = "Modelos dinámicos para la inversión",
+  
+  statistic = "({std.error})",
+  
+  stars = TRUE,
+  
+  gof_map = c("nobs","r.squared")
+)
+```
+
+#### e. Interpretación de resultados.
+\
+
+Los resultados sugieren que la dinámica de la inversión privada en México está mucho más relacionada con variables de expectativas y condiciones financieras que con la persistencia propia de la inversión. En prácticamente todos los modelos, los rezagos de la tasa de crecimiento de la inversión no son estadísticamente significativos y además presentan coeficientes pequeños y negativos. Esto implica que, una vez controlando por otras variables macrofinancieras, no existe evidencia de inercia en el crecimiento de la inversión.
+
+El modelo autorregresivo simple (AR) confirma esta idea. El coeficiente del rezago de la inversión es cercano a cero y el coeficiente de determinación es apenas de 0.001, lo que implica que la propia historia de la inversión prácticamente no explica su comportamiento contemporáneo. Esto es consistente con la idea de que la inversión responde principalmente a shocks externos, financieros y de expectativas más que a un patrón puramente mecánico o autoregresivo.
+
+Respecto a las tasas de interés reales, los resultados son interesantes. La tasa real ex-post no resulta significativa ni en el modelo individual ni en el modelo financiero/completo. Esto sugiere que los movimientos contemporáneos observados de la tasa real efectiva no tienen una relación clara con las decisiones de inversión. Una posible interpretación es que las empresas toman decisiones con base en expectativas futuras de financiamiento y no tanto sobre la tasa real realizada.
+
+Por el contrario, la tasa real ex-ante sí aparece estadísticamente significativa y con signo positivo en los modelos 3, 7 y 8. A primera vista, este signo positivo podría parecer contraintuitivo, ya que normalmente mayores tasas reales reducen la inversión. Sin embargo, esto puede reflejar varios mecanismos macroeconómicos: 1) periodos de mayor actividad económica donde Banxico eleva tasas simultáneamente a un aumento de la inversión; 2) endogeneidad entre crecimiento económico y política monetaria; 3) que la tasa ex-ante esté capturando expectativas de crecimiento y estabilidad macroeconómica más que únicamente costo financiero.
+
+Además, el hecho de que el coeficiente siga siendo significativo en el modelo completo indica que esta relación es robusta incluso controlando por EMBIG y confianza.
+
+El EMBIG muestra uno de los resultados más fuertes del ejercicio. Los coeficientes son negativos, altamente significativos y muy estables entre especificaciones. Esto implica que un deterioro en la percepción de riesgo país afecta negativamente el crecimiento de la inversión. Económicamente, este resultado tiene mucho sentido: 1) mayores spreads soberanos encarecen el financiamiento; 2) aumentan las primas de riesgo; 3) deterioran las condiciones financieras internas; 4) reducen la inversión privada.
+
+Además, el hecho de que el EMBIG mantenga significancia aun incluyendo otras variables sugiere que las condiciones financieras internacionales son un determinante central de la inversión en México.
+
+La confianza del consumidor también presenta un efecto muy fuerte y estadísticamente significativo. Los coeficientes son positivos y relativamente grandes en todos los modelos donde aparece. Esto sugiere que las expectativas y percepciones sobre la situación económica son fundamentales para explicar la inversión privada. Una mejora en la confianza probablemente refleja: 1) mayores expectativas de demanda futura, 2) mejores perspectivas de ingresos, 3) menor incertidumbre económica, 4) un entorno más favorable para expandir capacidad productiva.
+
+El hecho de que la confianza tenga mayor poder explicativo que las tasas de interés es bastante consistente con evidencia empírica reciente sobre inversión, donde las variables de expectativas suelen dominar a las variables puramente de costo financiero.
+
+Los mejores modelos parecen ser el de expectativas y el modelo completo, particularmente porque combinan significancia estadística, coherencia económica y capacidad explicativa relativamente alta.
